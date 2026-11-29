@@ -344,6 +344,21 @@ wss.on('connection', (ws, req) => {
 });
 
 const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`, 'http://localhost:' + PORT);
-});
+// Only listen when run directly (`node server.js`), so tests can import the
+// app without binding a port. realpath handles symlinked checkouts.
+const isEntryPoint = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === __filename;
+  } catch {
+    // e.g. `node server` (no extension): argv[1] isn't a real file path
+    return path.resolve(process.argv[1]) + '.js' === __filename;
+  }
+})();
+if (isEntryPoint) {
+  server.listen(PORT, () => {
+    console.log(`Server listening on port ${PORT}`, 'http://localhost:' + PORT);
+  });
+}
+
+export { app, server, isCelebrationLive, EVENT_MONTH, EVENT_DAY, EVENT_HOUR, EVENT_MINUTE };
