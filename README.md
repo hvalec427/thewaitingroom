@@ -69,11 +69,12 @@ count, you }`) so a page can build its own UI instead of the built-in badge.
 
 ## Running locally
 
-Requires Node.js and Yarn.
+Requires Node.js (>= 20.4) and Yarn.
 
 ```bash
 yarn install
 yarn dev      # or: yarn start
+yarn test     # node --test (no extra dependencies)
 ```
 
 Then open `http://localhost:3001`.
