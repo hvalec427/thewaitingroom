@@ -4,6 +4,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { WebSocketServer } from 'ws';
+import proxyaddr from 'proxy-addr';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -11,11 +12,24 @@ const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const app = express();
-// Behind a reverse proxy (TLS-terminating), trust X-Forwarded-Proto so
-// req.protocol correctly reports "https" instead of always "http".
-app.set('trust proxy', true);
+// Number of reverse-proxy hops in front of the app (Coolify/Traefik = 1).
+// Express then trusts only the last N X-Forwarded-* entries, which serves two
+// purposes:
+//  - req.protocol honours X-Forwarded-Proto from that proxy, so it reports
+//    "https" instead of always "http" (041e7b8);
+//  - the client IP is the address the proxy appended, not whatever the client
+//    wrote into X-Forwarded-For itself (which `true` would trust).
+const parsedHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? '', 10);
+const TRUST_PROXY_HOPS = Number.isInteger(parsedHops) && parsedHops >= 0 ? parsedHops : 1;
+app.set('trust proxy', TRUST_PROXY_HOPS);
 app.use(cors());
 app.use(express.static(PUBLIC_DIR, { index: false }));
+
+// The one definition of "client IP", for HTTP requests and WS upgrade requests
+// alike. Same algorithm and trust setting Express uses for req.ip, but it also
+// works on the raw http.IncomingMessage that `ws` hands us. The trust function
+// is read at call time so it always follows the current 'trust proxy' setting.
+const clientIp = (req) => proxyaddr(req, app.get('trust proxy fn'));
 
 // --- Abuse prevention: per-IP rate limiting (no external deps) ---
 // Simple sliding-window counter per IP. Kept in-memory since this is a
@@ -33,7 +47,7 @@ function makeRateLimiter({ windowMs, max, message }) {
   }, windowMs).unref();
 
   return (req, res, next) => {
-    const ip = req.ip;
+    const ip = clientIp(req);
     const now = Date.now();
     const cutoff = now - windowMs;
     const hits = (hitsByIp.get(ip) || []).filter((t) => t > cutoff);
@@ -223,11 +237,6 @@ setInterval(() => {
 // resources by opening large numbers of sockets.
 const MAX_WS_CONNECTIONS_PER_IP = 5;
 const wsConnectionsByIp = new Map(); // ip -> Set<ws>
-const getWsIp = (req) => {
-  const xff = req.headers['x-forwarded-for'];
-  if (xff) return xff.split(',')[0].trim();
-  return req.socket.remoteAddress;
-};
 
 // Per-socket inbound message rate limit, independent of connection count,
 // so a single open tab can't flood the room with mousemove/typing spam.
@@ -252,7 +261,7 @@ const broadcastRoom = (roomId, obj) => {
 };
 
 wss.on('connection', (ws, req) => {
-  const ip = getWsIp(req);
+  const ip = clientIp(req);
   let ipConns = wsConnectionsByIp.get(ip);
   if (!ipConns) {
     ipConns = new Set();
@@ -344,6 +353,21 @@ wss.on('connection', (ws, req) => {
 });
 
 const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`, 'http://localhost:' + PORT);
-});
+// Only listen when run directly (`node server.js`), so tests can import the
+// app without binding a port. realpath handles symlinked checkouts.
+const isEntryPoint = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === __filename;
+  } catch {
+    // e.g. `node server` (no extension): argv[1] isn't a real file path
+    return path.resolve(process.argv[1]) + '.js' === __filename;
+  }
+})();
+if (isEntryPoint) {
+  server.listen(PORT, () => {
+    console.log(`Server listening on port ${PORT}`, 'http://localhost:' + PORT);
+  });
+}
+
+export { app, server, isCelebrationLive, EVENT_MONTH, EVENT_DAY, EVENT_HOUR, EVENT_MINUTE };

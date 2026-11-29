@@ -103,11 +103,12 @@ exists once the script has run, so with `async` call it after load.
 
 ## Running locally
 
-Requires Node.js and Yarn.
+Requires Node.js (>= 20.4) and Yarn.
 
 ```bash
 yarn install
 yarn dev      # or: yarn start
+yarn test     # node --test (no extra dependencies)
 ```
 
 Then open `http://localhost:3001`.
@@ -119,6 +120,13 @@ Deploy as any Node.js web service (e.g. Coolify, Render, Fly.io, a plain VPS):
 - Build/start command: `yarn install && yarn start`
 - The server listens on `process.env.PORT` (defaults to `3001`) — set `PORT` if
   your platform requires a specific one.
+- `TRUST_PROXY_HOPS`: the number of reverse proxies in front of the app
+  (default `1`, which fits Coolify/Traefik). Set it to `2` if a CDN such as
+  Cloudflare sits in front of Coolify, or `0` when the server is exposed
+  directly with no proxy. It decides which `X-Forwarded-For` entry is the real
+  client IP (used for rate limits and the per-IP WebSocket cap) and whether
+  `X-Forwarded-Proto` is honoured. Too high lets clients spoof their IP; too
+  low makes everyone share the proxy's IP for rate limits.
 - No other environment variables or external services are required.
 - `trust proxy` is enabled (`server.js:16`). Client IPs for all per-IP limits
   come from the **first** `X-Forwarded-For` entry. Run behind a reverse proxy
